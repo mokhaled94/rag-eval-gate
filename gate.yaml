@@ -1,0 +1,11 @@
+# When may a change merge?
+metrics:
+  ndcg@10:
+    max_drop: 0.01 # beyond this, block if the 95% interval excludes zero, else warn
+    always_block_drop: 0.03 # beyond this, block regardless
+  recall@10:
+    max_drop: 0.01
+    always_block_drop: 0.03
+
+# Floating point differs slightly between machines.
+reproduce_tolerance: 0.003

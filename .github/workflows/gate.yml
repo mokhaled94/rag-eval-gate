@@ -1,0 +1,44 @@
+name: Retrieval gate
+
+on:
+  pull_request:
+    paths: ["config.yaml", "baseline.json", "gate.yaml", "src/**", "pyproject.toml"]
+
+permissions:
+  contents: read
+  pull-requests: write # to post the score table
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/cache@v4
+        with:
+          path: |
+            data
+            ~/.cache/huggingface
+          key: data-${{ hashFiles('src/eval_gate/dataset.py', 'config.yaml') }}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: python -m eval_gate.run --out pr.json
+      - name: Compare with main
+        run: |
+          # Baseline and rules come from main, so a pull request cannot loosen its own gate.
+          git fetch --depth 1 origin "$GITHUB_BASE_REF"
+          git show FETCH_HEAD:baseline.json > main.json
+          git show FETCH_HEAD:gate.yaml > main-gate.yaml
+          python -m eval_gate.gate main.json pr.json \
+            --rules main-gate.yaml --committed baseline.json --report report.md
+      - name: Comment on the pull request
+        # Forks get a read-only token, so there the table is only in the log.
+        if: always() && hashFiles('report.md') != '' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+        run: gh pr comment "$PR" --edit-last --create-if-none --body-file report.md
